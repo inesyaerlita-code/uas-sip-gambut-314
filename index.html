@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lab Perbandingan Imputasi — Peringatan Dini Kebakaran Gambut Sabangau</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+  <!-- Header & Navigasi -->
+  <header class="app-header">
+    <div class="container">
+      <div class="header-top">
+        <div>
+          <span class="badge-concept">Konsep NIM #4 • Lab Perbandingan Imputasi</span>
+          <h1 class="app-title">Sistem Informasi Peringatan Dini Kebakaran Lahan Gambut</h1>
+          <p class="app-subtitle">Dataset Harian Lahan Gambut Sabangau, Kalimantan Tengah (n = 192 hari)</p>
+        </div>
+        <div class="student-card">
+          <strong>Inesya Erlita • NIM H243600314</strong>
+          <span>TRPL — Politeknik Pertanian Negeri Samarinda</span>
+        </div>
+      </div>
+
+      <nav class="nav-tabs">
+        <button id="tab-lab" class="tab-btn active" onclick="switchTab('lab')">1. Lab Imputasi & Evaluasi (W1–W3)</button>
+        <button id="tab-proyeksi" class="tab-btn" onclick="switchTab('proyeksi')">2. Proyeksi h=4 & Risiko (W4–W5)</button>
+        <button id="tab-tabel" class="tab-btn" onclick="switchTab('tabel')">3. Tabel Data Sabangau (W1)</button>
+        <button id="tab-metodologi" class="tab-btn" onclick="switchTab('metodologi')">4. Metodologi & Keterbatasan (W6)</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container main-content">
+
+    <!-- Status Dataset & Fitur Bonus CSV -->
+    <section class="card status-bar">
+      <div>
+        <div class="status-indicator">
+          <span id="status-dot" class="dot"></span>
+          <strong id="status-title">Memuat data/sabangau.csv...</strong>
+        </div>
+        <p id="status-desc" class="card-desc">Membaca berkas CSV dari direktori repositori.</p>
+      </div>
+      <div class="action-group">
+        <label class="btn btn-secondary">
+          <span>Unggah CSV Lain (Bonus)</span>
+          <input type="file" id="csv-upload" accept=".csv" class="hidden" />
+        </label>
+        <button class="btn btn-primary" onclick="downloadResultCSV()">Ekspor Hasil (.CSV)</button>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 1: LAB PERBANDINGAN IMPUTASI (W1 - W3)                          -->
+    <!-- =================================================================== -->
+    <div id="view-lab" style="display:flex;flex-direction:column;gap:20px;">
+
+      <!-- Kartu Ringkasan 4 Variabel -->
+      <div id="summary-cards" class="grid-4"></div>
+
+      <!-- Panel Kontrol Eksplorasi -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Panel Kontrol Lab Perbandingan Imputasi</h2>
+            <p class="card-desc">Pilih variabel sensor, bandingkan 3 metode imputasi, dan jalankan validasi silang acak 10%.</p>
+          </div>
+          <div>
+            <label for="var-select" class="card-desc"><strong>Variabel:</strong></label>
+            <select id="var-select" onchange="renderLabView()">
+              <option value="WT">Muka Air Tanah — WT (m)</option>
+              <option value="SM">Kelembapan Tanah — SM (%)</option>
+              <option value="Rf">Curah Hujan — Rf (mm)</option>
+              <option value="Temp">Suhu Permukaan — Temp (°C)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="controls-row">
+          <div class="checkbox-group">
+            <strong>Kurva Imputasi:</strong>
+            <label class="chk-pill pill-linear">
+              <input type="checkbox" id="chk-linear" checked onchange="renderLabView()" /> Interpolasi Linier (Wajib)
+            </label>
+            <label class="chk-pill pill-knn">
+              <input type="checkbox" id="chk-knn" checked onchange="renderLabView()" /> k-NN Temporal (k=3)
+            </label>
+            <label class="chk-pill pill-ma">
+              <input type="checkbox" id="chk-ma" checked onchange="renderLabView()" /> Moving Average (w=7)
+            </label>
+          </div>
+
+          <div class="action-group">
+            <select id="mask-ratio" onchange="onEvaluationChange()">
+              <option value="0.10" selected>Uji Acak: 10% Data Valid</option>
+              <option value="0.15">Uji Acak: 15% Data Valid</option>
+              <option value="0.20">Uji Acak: 20% Data Valid</option>
+            </select>
+            <button class="btn btn-dark" onclick="randomizeTestSample()">Acak Ulang Sampel</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Grafik Deret Waktu (W1 & W2) -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2 id="chart-main-title" class="card-title">Deret Waktu & Perbandingan Hasil Imputasi</h2>
+            <p class="card-desc">Segitiga merah (▲) menandai titik pengamatan asli yang kosong dan diisi oleh algoritma.</p>
+          </div>
+          <span id="missing-pill" class="pill-danger mono">0 titik hilang</span>
+        </div>
+        <div class="chart-box-lg">
+          <canvas id="imputationChart"></canvas>
+        </div>
+      </section>
+
+      <!-- Rekomendasi Otomatis & Tabel Akurasi RMSE/MAPE (W3) -->
+      <div class="grid-2-eval">
+        <section class="recommend-card">
+          <div>
+            <span class="recommend-badge">Rekomendasi Metode Terbaik Otomatis</span>
+            <h3 id="best-method-name" class="recommend-title">-</h3>
+            <p id="best-method-reason" class="recommend-desc">-</p>
+          </div>
+          <div class="recommend-metrics">
+            <div>
+              <div class="card-desc" style="color:#cbd5e1;">RMSE Terkecil</div>
+              <div id="best-rmse-val" class="metric-val mono">-</div>
+            </div>
+            <div>
+              <div class="card-desc" style="color:#cbd5e1;">MAPE</div>
+              <div id="best-mape-val" class="metric-val mono">-</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Tabel Perbandingan Galat (Hold-Out 10%)</h3>
+              <p class="card-desc">Perbandingan RMSE, MAE, dan MAPE antar metode imputasi.</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Metode Imputasi</th>
+                  <th>RMSE</th>
+                  <th>MAE</th>
+                  <th>MAPE (%)</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="error-tbody"></tbody>
+            </table>
+          </div>
+          <div class="chart-box-sm">
+            <canvas id="errorChart"></canvas>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- TAB 2: PROYEKSI H=4 & KLASIFIKASI RISIKO (W4 - W5)                  -->
+    <!-- =================================================================== -->
+    <div id="view-proyeksi" class="hidden" style="display:flex;flex-direction:column;gap:20px;">
+
+      <section id="risk-banner" class="risk-banner risk-rendah">
+        <div>
+          <h2 id="risk-banner-title" class="card-title">-</h2>
+          <p id="risk-banner-metrics" class="mono" style="margin-top:4px;">-</p>
+        </div>
+        <div class="action-box">
+          <strong>Rekomendasi Tindakan Lapangan:</strong>
+          <p id="risk-banner-action" style="margin-top:4px;">-</p>
+        </div>
+      </section>
+
+      <div class="grid-2-forecast">
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Proyeksi Muka Air Tanah (h = 4 Langkah ke Depan)</h3>
+              <p class="card-desc">Garis merah putus-putus adalah ambang kritis PP No. 57 Tahun 2016 (-0,40 m).</p>
+            </div>
+            <div>
+              <label for="reg-window" class="card-desc"><strong>Jendela N:</strong></label>
+              <select id="reg-window" onchange="renderForecastView()">
+                <option value="7">7 hari terakhir</option>
+                <option value="14" selected>14 hari terakhir</option>
+                <option value="21">21 hari terakhir</option>
+                <option value="30">30 hari terakhir</option>
+              </select>
+            </div>
+          </div>
+          <div class="chart-box-md">
+            <canvas id="forecastChart"></canvas>
+          </div>
+          <div class="info-note">
+            <strong>Alasan Pemilihan Metode Proyeksi (Regresi Linier Lokal / OLS):</strong>
+            Regresi linier dari <em>N</em> titik terakhir dipilih karena mampu menangkap kemiringan (gradien) laju penurunan atau kenaikan muka air tanah terkini secara transparan, berbeda dengan rata-rata bergerak yang cenderung tertinggal saat terjadi tren pengeringan cepat.
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Hasil Proyeksi 4 Hari ke Depan</h3>
+              <p id="reg-equation" class="card-desc mono">-</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Langkah</th>
+                  <th>Proyeksi WT</th>
+                  <th>Kelas Risiko</th>
+                  <th>Status Ambang</th>
+                </tr>
+              </thead>
+              <tbody id="forecast-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <!-- Matriks Aturan Risiko Transparan (W5) -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Aturan Klasifikasi Risiko & Rekomendasi Tindakan (W5)</h3>
+            <p class="card-desc">Berbasis ambang regulasi muka air tanah kritis -0,40 m (PP No. 57 Tahun 2016), kelembapan tanah (SM), dan curah hujan (Rf).</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Kelas Risiko</th>
+                <th>Aturan Ambang Parameter</th>
+                <th>Rekomendasi Tindakan</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="badge risk-rendah">Rendah</span></td>
+                <td class="mono">WT &gt; -0,30 m DAN (SM &ge; 45% ATAU Rf &ge; 10 mm)</td>
+                <td>Lakukan pemantauan rutin sensor harian dan catat kondisi sekat kanal secara berkala.</td>
+              </tr>
+              <tr>
+                <td><span class="badge risk-sedang">Sedang</span></td>
+                <td class="mono">-0,40 m &le; WT &le; -0,30 m ATAU (WT &gt; -0,30 m DAN SM &lt; 45%)</td>
+                <td>Tingkatkan patroli lapangan menjadi 2 kali sehari dan periksa kesiapan pompa air/embung.</td>
+              </tr>
+              <tr>
+                <td><span class="badge risk-tinggi">Tinggi</span></td>
+                <td class="mono">-0,55 m &le; WT &lt; -0,40 m (melampaui ambang kritis PP 57/2016)</td>
+                <td>Aktifkan pembasahan gambut (rewetting), tutup penuh pintu sekat kanal, dan siagakan regu pemadam desa.</td>
+              </tr>
+              <tr>
+                <td><span class="badge risk-ekstrem">Ekstrem</span></td>
+                <td class="mono">WT &lt; -0,55 m DAN SM &lt; 35% DAN Rf &lt; 2 mm</td>
+                <td>Tetapkan status darurat siaga karhutla, larang total pembukaan lahan, dan jalankan patroli intensif 24 jam.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- TAB 3: INSPEKSI TABEL DATA SABANGAU (W1)                            -->
+    <!-- =================================================================== -->
+    <div id="view-tabel" class="hidden">
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Tabel Pengamatan Harian Sabangau (n = 192)</h3>
+            <p class="card-desc">Baris berwarna merah muda menandakan kekosongan data asli yang telah diisi dengan metode terbaik.</p>
+          </div>
+          <select id="table-filter" onchange="renderDataTable()">
+            <option value="all">Semua Baris (192 Hari)</option>
+            <option value="missing">Hanya Baris dengan Data Hilang</option>
+            <option value="critical">Hanya Hari Kritis (WT &lt; -0,40 m)</option>
+          </select>
+        </div>
+        <div class="table-wrap table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Tanggal</th>
+                <th>WT (m)</th>
+                <th>SM (%)</th>
+                <th>Rf (mm)</th>
+                <th>Temp (°C)</th>
+                <th>Kelas Risiko</th>
+              </tr>
+            </thead>
+            <tbody id="full-tbody" class="mono"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- TAB 4: METODOLOGI & KETERBATASAN (W6)                               -->
+    <!-- =================================================================== -->
+    <div id="view-metodologi" class="hidden">
+      <section class="card methodology-doc">
+        <div>
+          <span class="badge risk-rendah">Dokumentasi Keilmuan (W6)</span>
+          <h2 class="card-title" style="font-size:1.25rem;margin-top:6px;">Metodologi, Sumber Data, Asumsi, dan Keterbatasan</h2>
+        </div>
+
+        <div>
+          <h3>1. Sumber Data dan Landasan Keilmuan</h3>
+          <p>
+            Aplikasi web <strong>Lab Perbandingan Imputasi</strong> ini menganalisis dataset pengamatan harian ekosistem lahan gambut Sabangau, Kalimantan Tengah sebanyak <strong>192 hari pengamatan</strong> yang memuat kekosongan data alami akibat keterputusan transmisi sensor lapangan. Alur pemrosesan mengacu pada kerangka kerja paket R <code>peatfr</code> dan turunannya (<code>peatfr-web</code> serta <code>pfrsim</code>) oleh Mahdiyasa et al. (2025, <em>Ecological Informatics</em>, doi:10.1016/j.ecoinf.2025.103532) serta Taufik et al. (2022, <em>Agricultural and Forest Meteorology</em>). Penerapan interpolasi deret waktu, uji galat RMSE/MAPE, dan penyesuaian kelas ambang lahan basah merujuk pada modul kuliah Syam'ani (2025), <em>Pemrosesan Citra Penginderaan Jauh Berbasis Python dan Google Earth Engine, Vol. 1: Fundamentals</em> (ULM Press, Bab II.E–F, Bab III.D, Bab III.H, dan Bab III.J).
+          </p>
+        </div>
+
+        <div>
+          <h3>2. Metode Perhitungan dan Ambang Regulasi</h3>
+          <p>
+            Seluruh algoritma dijalankan secara statis di sisi peramban menggunakan JavaScript murni: (a) <strong>Interpolasi Linier</strong> proporsional terhadap selang waktu; (b) <strong>k-Nearest Neighbors (k-NN) Temporal</strong> ($k=3$) berbobot invers jarak waktu; dan (c) <strong>Moving Average</strong> ($w=7$). Evaluasi kinerja menggunakan penyembunyian acak 10% data valid untuk menghitung RMSE dan MAPE sebelum memilih metode terbaik secara otomatis. Proyeksi $h=4$ langkah ke depan dihitung memakai <strong>Regresi Linier Sederhana (OLS)</strong> pada $N$ hari terakhir, sedangkan klasifikasi risiko mengacu pada ambang kritis muka air tanah <strong>-0,40 m</strong> sesuai Peraturan Pemerintah (PP) No. 57 Tahun 2016.
+          </p>
+        </div>
+
+        <div>
+          <h3>3. Asumsi dan Keterbatasan Model</h3>
+          <p>
+            Model mengasumsikan kontinuitas perubahan muka air tanah antar-hari dan ekstrapolasi tren linier jangka pendek tanpa memasukkan prakiraan curah hujan meteorologis eksternal maupun operasi penutupan sekat kanal mendadak. Pendekatan regresi linier juga merupakan penyederhanaan dari model deret waktu stokastik penuh seperti ARIMA, LSTM, dan GRU pada paket <code>peatfr</code>.
+          </p>
+        </div>
+
+        <div class="disclaimer-box">
+          <strong>Pernyataan Penyangkalan (Disclaimer):</strong>
+          <p style="margin-top:4px;">
+            Aplikasi ini dikembangkan khusus untuk memenuhi tugas Ujian Akhir Semester (UAS) Mata Kuliah Sistem Informasi Kehutanan, Program Studi Teknologi Rekayasa Perangkat Lunak, Politeknik Pertanian Negeri Samarinda. <strong>Aplikasi ini bukan alat peringatan dini kebakaran hutan dan lahan resmi</strong> dari instansi pemerintah (KLHK, BRGM, BMKG, maupun BPBD) dan tidak boleh dijadikan satu-satunya rujukan operasional darurat tanpa verifikasi petugas berwenang.
+          </p>
+        </div>
+      </section>
+    </div>
+
+  </main>
+
+  <script src="js/analysis.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
